@@ -1,0 +1,51 @@
+name: touragent
+services:
+  db:
+    build: ./database
+    image: touragent-db:local
+    command: ["--log-bin-trust-function-creators=ON"]
+    environment:
+      MYSQL_DATABASE: touragent
+      MYSQL_USER: touragent
+      MYSQL_PASSWORD: ${TOURAGENT_DB_PASSWORD:-touragent-demo-local}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" --batch -e 'SELECT booking_id FROM booking_contract LIMIT 0'"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 24
+
+  server:
+    build: ./server
+    image: touragent-server:local
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: touragent
+      DB_USER: touragent
+      DB_PASSWORD: ${TOURAGENT_DB_PASSWORD:-touragent-demo-local}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  client:
+    build: ./client
+    image: touragent-client:local
+    ports:
+      - "127.0.0.1:${TOURAGENT_WEB_PORT:-8080}:80"
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
